@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camara Exterior - Control de Imagen</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="bg-grid"></div>
+
+  <header class="topbar">
+    <div>
+      <div class="eyebrow">Vision computacional en tiempo real</div>
+      <h1>Camara exterior</h1>
+      <p>Controla exposicion, balance de blancos y ajustes de calidad para mejorar la imagen con mucha luz.</p>
+    </div>
+    <div class="status" id="status">Conectando a la camara...</div>
+  </header>
+
+  <main class="layout">
+    <section class="video-card">
+      <div class="video-header">
+        <span>Vista en vivo</span>
+        <div class="chip" id="resolutionChip">--</div>
+      </div>
+      <img id="video" src="{{ url_for('video_feed') }}" alt="Video en vivo">
+      <div class="video-footer">
+        <div class="hint">
+          Consejo rapido: desactiva Auto exposicion y baja Exposicion/Ganancia para escenas con sol directo.
+        </div>
+        <button class="ghost" id="resetBtn">Restablecer</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-section">
+        <h2>Camara</h2>
+        <div class="control">
+          <label for="resolution">Resolucion</label>
+          <select id="resolution" data-key="resolution"></select>
+        </div>
+        <div class="control">
+          <label for="fps">FPS</label>
+          <div class="range">
+            <input type="range" id="fps" data-key="fps" min="5" max="60" step="1">
+            <span class="value" data-for="fps"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2>Exposicion y color</h2>
+        <div class="control toggle">
+          <label for="auto_exposure">Auto exposicion</label>
+          <input type="checkbox" id="auto_exposure" data-key="auto_exposure">
+        </div>
+        <div class="control">
+          <label for="exposure">Exposicion</label>
+          <div class="range">
+            <input type="range" id="exposure" data-key="exposure" min="-13" max="-1" step="0.5">
+            <span class="value" data-for="exposure"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="gain">Ganancia</label>
+          <div class="range">
+            <input type="range" id="gain" data-key="gain" min="0" max="255" step="1">
+            <span class="value" data-for="gain"></span>
+          </div>
+        </div>
+        <div class="control toggle">
+          <label for="auto_white_balance">Auto balance blancos</label>
+          <input type="checkbox" id="auto_white_balance" data-key="auto_white_balance">
+        </div>
+        <div class="control">
+          <label for="white_balance">Balance blancos (K)</label>
+          <div class="range">
+            <input type="range" id="white_balance" data-key="white_balance" min="2800" max="6500" step="100">
+            <span class="value" data-for="white_balance"></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2>Calidad de imagen</h2>
+        <div class="control">
+          <label for="brightness">Brillo</label>
+          <div class="range">
+            <input type="range" id="brightness" data-key="brightness" min="-100" max="100" step="1">
+            <span class="value" data-for="brightness"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="contrast">Contraste</label>
+          <div class="range">
+            <input type="range" id="contrast" data-key="contrast" min="0.5" max="2.5" step="0.05">
+            <span class="value" data-for="contrast"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="gamma">Gamma</label>
+          <div class="range">
+            <input type="range" id="gamma" data-key="gamma" min="0.4" max="2.5" step="0.05">
+            <span class="value" data-for="gamma"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="saturation">Saturacion</label>
+          <div class="range">
+            <input type="range" id="saturation" data-key="saturation" min="0" max="2.5" step="0.05">
+            <span class="value" data-for="saturation"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="clahe">CLAHE (detalle en sombras)</label>
+          <div class="range">
+            <input type="range" id="clahe" data-key="clahe" min="0" max="1" step="0.05">
+            <span class="value" data-for="clahe"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="sharpness">Nitidez</label>
+          <div class="range">
+            <input type="range" id="sharpness" data-key="sharpness" min="0" max="1.5" step="0.05">
+            <span class="value" data-for="sharpness"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="denoise">Reduccion de ruido</label>
+          <div class="range">
+            <input type="range" id="denoise" data-key="denoise" min="0" max="1" step="0.05">
+            <span class="value" data-for="denoise"></span>
+          </div>
+        </div>
+        <div class="control">
+          <label for="jpeg_quality">Calidad JPEG</label>
+          <div class="range">
+            <input type="range" id="jpeg_quality" data-key="jpeg_quality" min="30" max="95" step="1">
+            <span class="value" data-for="jpeg_quality"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    window.DEFAULTS = {{ defaults | tojson }};
+    window.RESOLUTIONS = {{ resolutions | tojson }};
+  </script>
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
