@@ -1,7 +1,9 @@
 import atexit
+import glob
+import os
 import threading
 import time
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Tuple, List
 
 import cv2
 import numpy as np
@@ -111,6 +113,28 @@ DERIVED["gamma_lut"] = build_gamma_lut(CONFIG["gamma"])
 DERIVED["gamma_last"] = CONFIG["gamma"]
 
 
+def list_video_devices() -> List[Dict[str, Any]]:
+    devices: List[Dict[str, Any]] = []
+    for path in sorted(glob.glob("/dev/video*")):
+        base = os.path.basename(path)
+        if not base.startswith("video"):
+            continue
+        try:
+            index = int(base.replace("video", ""))
+        except ValueError:
+            continue
+        name_path = f"/sys/class/video4linux/{base}/name"
+        name = ""
+        if os.path.exists(name_path):
+            try:
+                with open(name_path, "r", encoding="utf-8") as handle:
+                    name = handle.read().strip()
+            except OSError:
+                name = ""
+        devices.append({"index": index, "path": path, "name": name})
+    return devices
+
+
 class CameraManager:
     def __init__(self, index: int = 0) -> None:
         self.index = index
@@ -119,6 +143,7 @@ class CameraManager:
         self.cap_lock = threading.Lock()
         self.frame = None
         self.running = False
+        self.last_error = None
         self.open()
 
     def open(self) -> None:
@@ -127,8 +152,20 @@ class CameraManager:
         cap = cv2.VideoCapture(self.index, cv2.CAP_V4L2)
         if not cap.isOpened():
             cap = cv2.VideoCapture(self.index)
-        self.cap = cap
-        self.apply_camera_settings(CONFIG)
+        with self.cap_lock:
+            self.cap = cap
+            if not cap.isOpened():
+                self.last_error = f"No se pudo abrir /dev/video{self.index}"
+            else:
+                self.last_error = None
+        if cap.isOpened():
+            self.apply_camera_settings(CONFIG)
+
+    def set_index(self, index: int) -> None:
+        if index == self.index:
+            return
+        self.index = index
+        self.open()
 
     def apply_camera_settings(self, config: Dict[str, Any]) -> None:
         if self.cap is None:
@@ -334,7 +371,7 @@ def video_feed() -> Response:
 @app.route("/status")
 def status() -> Response:
     ok = camera.cap is not None and camera.cap.isOpened()
-    data = {"ok": ok}
+    data = {"ok": ok, "index": camera.index}
     if ok:
         with camera.cap_lock:
             data.update(
@@ -344,7 +381,28 @@ def status() -> Response:
                     "fps": int(camera.cap.get(cv2.CAP_PROP_FPS)),
                 }
             )
+    if camera.last_error:
+        data["error"] = camera.last_error
     return jsonify(data)
+
+
+@app.route("/devices")
+def devices() -> Response:
+    return jsonify({"devices": list_video_devices(), "active": camera.index})
+
+
+@app.route("/select_camera", methods=["POST"])
+def select_camera() -> Response:
+    if not request.is_json:
+        return jsonify({"ok": False, "error": "expected json"}), 400
+    payload = request.get_json() or {}
+    index = payload.get("index")
+    try:
+        index = int(index)
+    except (TypeError, ValueError):
+        return jsonify({"ok": False, "error": "invalid index"}), 400
+    camera.set_index(index)
+    return jsonify({"ok": True, "index": camera.index})
 
 
 if __name__ == "__main__":

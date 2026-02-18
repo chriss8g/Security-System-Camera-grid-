@@ -4,6 +4,7 @@ const resolutions = window.RESOLUTIONS || [];
 const statusEl = document.getElementById("status");
 const resolutionChip = document.getElementById("resolutionChip");
 const resetBtn = document.getElementById("resetBtn");
+const cameraSelect = document.getElementById("camera_index");
 
 const pending = {};
 let pendingTimer = null;
@@ -125,17 +126,51 @@ function populateResolutions() {
   });
 }
 
+async function loadDevices() {
+  if (!cameraSelect) return;
+  try {
+    const response = await fetch("/devices");
+    const data = await response.json();
+    const devices = data.devices || [];
+    cameraSelect.innerHTML = "";
+    if (devices.length === 0) {
+      const option = document.createElement("option");
+      option.value = "";
+      option.textContent = "Sin camaras";
+      cameraSelect.appendChild(option);
+      cameraSelect.disabled = true;
+      return;
+    }
+    devices.forEach((device) => {
+      const option = document.createElement("option");
+      option.value = device.index;
+      const label = device.name ? `Video ${device.index} • ${device.name}` : `Video ${device.index}`;
+      option.textContent = label;
+      cameraSelect.appendChild(option);
+    });
+    cameraSelect.disabled = false;
+    if (data.active !== undefined && data.active !== null) {
+      cameraSelect.value = String(data.active);
+    }
+  } catch (err) {
+    statusEl.textContent = "No se pudo listar camaras";
+  }
+}
+
 async function refreshStatus() {
   try {
     const response = await fetch("/status");
     const data = await response.json();
     if (!data.ok) {
-      statusEl.textContent = "Camara no disponible";
+      statusEl.textContent = data.error ? data.error : "Camara no disponible";
       resolutionChip.textContent = "--";
       return;
     }
-    statusEl.textContent = `Camara activa • ${data.width}x${data.height} • ${data.fps} fps`;
+    statusEl.textContent = `Camara ${data.index} activa • ${data.width}x${data.height} • ${data.fps} fps`;
     resolutionChip.textContent = `${data.width}x${data.height}`;
+    if (cameraSelect && data.index !== undefined) {
+      cameraSelect.value = String(data.index);
+    }
   } catch (err) {
     statusEl.textContent = "Sin conexion con la camara";
   }
@@ -163,8 +198,34 @@ resetBtn.addEventListener("click", async () => {
   }
 });
 
+if (cameraSelect) {
+  cameraSelect.addEventListener("change", async (event) => {
+    const index = event.target.value;
+    if (index === "") return;
+    statusEl.textContent = "Cambiando camara...";
+    try {
+      const response = await fetch("/select_camera", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ index: Number(index) }),
+      });
+      const data = await response.json();
+      if (!data.ok) {
+        statusEl.textContent = "No se pudo cambiar de camara";
+        return;
+      }
+      setTimeout(() => {
+        refreshStatus();
+      }, 500);
+    } catch (err) {
+      statusEl.textContent = "No se pudo cambiar de camara";
+    }
+  });
+}
+
 populateResolutions();
 attachInputHandlers();
+loadDevices();
 loadConfig();
 refreshStatus();
 setInterval(refreshStatus, 2500);
