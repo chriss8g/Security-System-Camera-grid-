@@ -4,7 +4,11 @@ const resolutions = window.RESOLUTIONS || [];
 const statusEl = document.getElementById("status");
 const resolutionChip = document.getElementById("resolutionChip");
 const resetBtn = document.getElementById("resetBtn");
-const cameraSelect = document.getElementById("camera_index");
+const sourceSelect = document.getElementById("source_id");
+const sourceNameInput = document.getElementById("source_name");
+const sourceUrlInput = document.getElementById("source_url");
+const addSourceBtn = document.getElementById("addSourceBtn");
+const removeSourceBtn = document.getElementById("removeSourceBtn");
 
 const pending = {};
 let pendingTimer = null;
@@ -59,6 +63,34 @@ function updateToggleStates() {
   if (autoWb && whiteBalance) {
     whiteBalance.disabled = autoWb.checked;
   }
+}
+
+function setLocalOnlyControls(isLocal) {
+  const ids = [
+    "resolution",
+    "fps",
+    "auto_exposure",
+    "exposure",
+    "gain",
+    "auto_white_balance",
+    "white_balance",
+  ];
+  if (!isLocal) {
+    ids.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        el.disabled = true;
+      }
+    });
+    return;
+  }
+  ids.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.disabled = false;
+    }
+  });
+  updateToggleStates();
 }
 
 function queueUpdate(key, value) {
@@ -126,34 +158,55 @@ function populateResolutions() {
   });
 }
 
-async function loadDevices() {
-  if (!cameraSelect) return;
+function updateRemoveState() {
+  if (!removeSourceBtn || !sourceSelect) return;
+  const selected = sourceSelect.value || "";
+  removeSourceBtn.disabled = !selected.startsWith("net:");
+}
+
+async function loadSources() {
+  if (!sourceSelect) return;
   try {
-    const response = await fetch("/devices");
+    const response = await fetch("/sources");
     const data = await response.json();
-    const devices = data.devices || [];
-    cameraSelect.innerHTML = "";
-    if (devices.length === 0) {
+    const sources = data.sources || [];
+    sourceSelect.innerHTML = "";
+    if (sources.length === 0) {
       const option = document.createElement("option");
       option.value = "";
-      option.textContent = "Sin camaras";
-      cameraSelect.appendChild(option);
-      cameraSelect.disabled = true;
+      option.textContent = "Sin fuentes";
+      sourceSelect.appendChild(option);
+      sourceSelect.disabled = true;
       return;
     }
-    devices.forEach((device) => {
+    const localGroup = document.createElement("optgroup");
+    localGroup.label = "Locales (USB)";
+    const httpGroup = document.createElement("optgroup");
+    httpGroup.label = "HTTP";
+    sources.forEach((source) => {
       const option = document.createElement("option");
-      option.value = device.index;
-      const label = device.name ? `Video ${device.index} • ${device.name}` : `Video ${device.index}`;
-      option.textContent = label;
-      cameraSelect.appendChild(option);
+      option.value = source.id;
+      const detail = source.detail ? ` • ${source.detail}` : "";
+      option.textContent = `${source.name}${detail}`;
+      if (source.type === "http") {
+        httpGroup.appendChild(option);
+      } else {
+        localGroup.appendChild(option);
+      }
     });
-    cameraSelect.disabled = false;
-    if (data.active !== undefined && data.active !== null) {
-      cameraSelect.value = String(data.active);
+    if (localGroup.children.length) {
+      sourceSelect.appendChild(localGroup);
     }
+    if (httpGroup.children.length) {
+      sourceSelect.appendChild(httpGroup);
+    }
+    sourceSelect.disabled = false;
+    if (data.active !== undefined && data.active !== null) {
+      sourceSelect.value = String(data.active);
+    }
+    updateRemoveState();
   } catch (err) {
-    statusEl.textContent = "No se pudo listar camaras";
+    statusEl.textContent = "No se pudo listar fuentes";
   }
 }
 
@@ -162,17 +215,20 @@ async function refreshStatus() {
     const response = await fetch("/status");
     const data = await response.json();
     if (!data.ok) {
-      statusEl.textContent = data.error ? data.error : "Camara no disponible";
+      statusEl.textContent = data.error ? data.error : "Fuente no disponible";
       resolutionChip.textContent = "--";
       return;
     }
-    statusEl.textContent = `Camara ${data.index} activa • ${data.width}x${data.height} • ${data.fps} fps`;
+    const name = data.source_label || data.source_id || "Fuente activa";
+    statusEl.textContent = `${name} • ${data.width}x${data.height} • ${data.fps} fps`;
     resolutionChip.textContent = `${data.width}x${data.height}`;
-    if (cameraSelect && data.index !== undefined) {
-      cameraSelect.value = String(data.index);
+    if (sourceSelect && data.source_id) {
+      sourceSelect.value = String(data.source_id);
+      updateRemoveState();
     }
+    setLocalOnlyControls(data.source_type === "local");
   } catch (err) {
-    statusEl.textContent = "Sin conexion con la camara";
+    statusEl.textContent = "Sin conexion con la fuente";
   }
 }
 
@@ -198,34 +254,93 @@ resetBtn.addEventListener("click", async () => {
   }
 });
 
-if (cameraSelect) {
-  cameraSelect.addEventListener("change", async (event) => {
-    const index = event.target.value;
-    if (index === "") return;
-    statusEl.textContent = "Cambiando camara...";
+if (sourceSelect) {
+  sourceSelect.addEventListener("change", async (event) => {
+    const sourceId = event.target.value;
+    if (sourceId === "") return;
+    statusEl.textContent = "Cambiando fuente...";
     try {
-      const response = await fetch("/select_camera", {
+      const response = await fetch("/select_source", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ index: Number(index) }),
+        body: JSON.stringify({ id: sourceId }),
       });
       const data = await response.json();
       if (!data.ok) {
-        statusEl.textContent = "No se pudo cambiar de camara";
+        statusEl.textContent = "No se pudo cambiar de fuente";
         return;
       }
       setTimeout(() => {
         refreshStatus();
       }, 500);
     } catch (err) {
-      statusEl.textContent = "No se pudo cambiar de camara";
+      statusEl.textContent = "No se pudo cambiar de fuente";
+    }
+  });
+}
+
+if (addSourceBtn) {
+  addSourceBtn.addEventListener("click", async () => {
+    const name = sourceNameInput ? sourceNameInput.value.trim() : "";
+    const url = sourceUrlInput ? sourceUrlInput.value.trim() : "";
+    if (!url) {
+      statusEl.textContent = "Ingresa una URL HTTP valida";
+      return;
+    }
+    statusEl.textContent = "Agregando fuente HTTP...";
+    try {
+      const response = await fetch("/sources", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, url }),
+      });
+      const data = await response.json();
+      if (!data.ok) {
+        statusEl.textContent = "No se pudo agregar la fuente";
+        return;
+      }
+      if (sourceNameInput) sourceNameInput.value = "";
+      if (sourceUrlInput) sourceUrlInput.value = "";
+      await loadSources();
+      if (data.id && sourceSelect) {
+        sourceSelect.value = data.id;
+        updateRemoveState();
+      }
+      statusEl.textContent = "Fuente HTTP agregada";
+    } catch (err) {
+      statusEl.textContent = "No se pudo agregar la fuente";
+    }
+  });
+}
+
+if (removeSourceBtn) {
+  removeSourceBtn.addEventListener("click", async () => {
+    if (!sourceSelect) return;
+    const sourceId = sourceSelect.value;
+    if (!sourceId.startsWith("net:")) return;
+    statusEl.textContent = "Eliminando fuente...";
+    try {
+      const response = await fetch("/sources/remove", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: sourceId }),
+      });
+      const data = await response.json();
+      if (!data.ok) {
+        statusEl.textContent = "No se pudo eliminar la fuente";
+        return;
+      }
+      await loadSources();
+      statusEl.textContent = "Fuente eliminada";
+    } catch (err) {
+      statusEl.textContent = "No se pudo eliminar la fuente";
     }
   });
 }
 
 populateResolutions();
 attachInputHandlers();
-loadDevices();
+loadSources();
 loadConfig();
 refreshStatus();
 setInterval(refreshStatus, 2500);

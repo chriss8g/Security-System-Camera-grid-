@@ -178,6 +178,21 @@ h1 {
   color: var(--accent);
 }
 
+.primary {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.primary:hover {
+  filter: brightness(0.95);
+}
+
 .panel {
   padding: 22px;
   display: flex;
@@ -233,8 +248,27 @@ select {
   background: #fff;
 }
 
+input[type="text"] {
+  border-radius: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  background: #fff;
+  min-width: 220px;
+  font-family: inherit;
+}
+
+.control.actions {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
 input[disabled] {
   opacity: 0.5;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 @keyframes fadeUp {

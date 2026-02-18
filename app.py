@@ -1,9 +1,12 @@
 import atexit
 import glob
+import json
 import os
 import threading
 import time
+import uuid
 from typing import Dict, Any, Tuple, List
+from urllib.parse import urlparse
 
 import cv2
 import numpy as np
@@ -57,6 +60,8 @@ DERIVED: Dict[str, Any] = {
     "gamma_lut": None,
     "gamma_last": None,
 }
+SOURCES_LOCK = threading.Lock()
+SOURCES_FILE = "sources.json"
 
 
 def clamp(value: float, min_val: float, max_val: float) -> float:
@@ -135,31 +140,125 @@ def list_video_devices() -> List[Dict[str, Any]]:
     return devices
 
 
+def load_saved_sources() -> List[Dict[str, Any]]:
+    if not os.path.exists(SOURCES_FILE):
+        return []
+    try:
+        with open(SOURCES_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, json.JSONDecodeError):
+        return []
+    sources = data.get("sources", [])
+    cleaned: List[Dict[str, Any]] = []
+    for item in sources:
+        source_id = str(item.get("id", "")).strip()
+        name = str(item.get("name", "")).strip() or "Camara HTTP"
+        url = str(item.get("url", "")).strip()
+        if not source_id or not url:
+            continue
+        cleaned.append({"id": source_id, "name": name, "url": url, "type": "http"})
+    return cleaned
+
+
+def save_sources(sources: List[Dict[str, Any]]) -> None:
+    payload = {"sources": sources}
+    with open(SOURCES_FILE, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, ensure_ascii=True, indent=2)
+
+
+def mask_url(url: str) -> str:
+    parsed = urlparse(url)
+    if not parsed.scheme or not parsed.netloc:
+        return url
+    if parsed.username or parsed.password:
+        user = parsed.username or ""
+        host = parsed.hostname or ""
+        port = f":{parsed.port}" if parsed.port else ""
+        auth = f"{user}:***@" if user else "***@"
+        netloc = f"{auth}{host}{port}"
+    else:
+        netloc = parsed.netloc
+    return parsed._replace(netloc=netloc).geturl()
+
+
+def build_sources() -> List[Dict[str, Any]]:
+    sources: List[Dict[str, Any]] = []
+    for device in list_video_devices():
+        name = device["name"] or f"Video {device['index']}"
+        sources.append(
+            {
+                "id": f"local:{device['index']}",
+                "type": "local",
+                "name": name,
+                "detail": device["path"],
+                "value": device["index"],
+            }
+        )
+    for item in load_saved_sources():
+        sources.append(
+            {
+                "id": item["id"],
+                "type": "http",
+                "name": item["name"],
+                "detail": mask_url(item["url"]),
+                "value": item["url"],
+            }
+        )
+    return sources
+
+
+def get_source_label(source_id: str) -> str:
+    for source in build_sources():
+        if source["id"] == source_id:
+            return source["name"]
+    return source_id
+
+
 class CameraManager:
     def __init__(self, index: int = 0) -> None:
-        self.index = index
+        self.source_type = "local"
+        self.source_value = index
+        self.source_id = f"local:{index}"
         self.cap = None
         self.frame_lock = threading.Lock()
         self.cap_lock = threading.Lock()
         self.frame = None
         self.running = False
         self.last_error = None
+        self.fail_count = 0
         self.open()
 
     def open(self) -> None:
         if self.cap is not None:
             self.cap.release()
-        cap = cv2.VideoCapture(self.index, cv2.CAP_V4L2)
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(self.index)
+        if self.source_type == "local":
+            cap = cv2.VideoCapture(int(self.source_value), cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(int(self.source_value))
+        else:
+            cap = cv2.VideoCapture(str(self.source_value), cv2.CAP_FFMPEG)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(str(self.source_value))
         with self.cap_lock:
             self.cap = cap
             if not cap.isOpened():
-                self.last_error = f"No se pudo abrir /dev/video{self.index}"
+                if self.source_type == "local":
+                    self.last_error = f"No se pudo abrir /dev/video{self.source_value}"
+                else:
+                    self.last_error = "No se pudo abrir la fuente HTTP"
             else:
                 self.last_error = None
-        if cap.isOpened():
+                self.fail_count = 0
+        if cap.isOpened() and self.source_type == "local":
             self.apply_camera_settings(CONFIG)
+
+    def set_source(self, source_type: str, source_value: Any, source_id: str) -> None:
+        if source_id == self.source_id:
+            return
+        self.source_type = source_type
+        self.source_value = source_value
+        self.source_id = source_id
+        self.open()
 
     def set_index(self, index: int) -> None:
         if index == self.index:
@@ -168,7 +267,7 @@ class CameraManager:
         self.open()
 
     def apply_camera_settings(self, config: Dict[str, Any]) -> None:
-        if self.cap is None:
+        if self.cap is None or self.source_type != "local":
             return
         with self.cap_lock:
             width, height = parse_resolution(config["resolution"])
@@ -209,8 +308,15 @@ class CameraManager:
             with self.cap_lock:
                 ok, frame = self.cap.read()
             if not ok:
+                self.fail_count += 1
+                if self.fail_count > 60:
+                    self.open()
+                    self.fail_count = 0
+                    time.sleep(0.1)
+                    continue
                 time.sleep(0.02)
                 continue
+            self.fail_count = 0
             with self.frame_lock:
                 self.frame = frame
             time.sleep(0.001)
@@ -371,7 +477,12 @@ def video_feed() -> Response:
 @app.route("/status")
 def status() -> Response:
     ok = camera.cap is not None and camera.cap.isOpened()
-    data = {"ok": ok, "index": camera.index}
+    data = {
+        "ok": ok,
+        "source_id": camera.source_id,
+        "source_type": camera.source_type,
+        "source_label": get_source_label(camera.source_id),
+    }
     if ok:
         with camera.cap_lock:
             data.update(
@@ -388,21 +499,71 @@ def status() -> Response:
 
 @app.route("/devices")
 def devices() -> Response:
-    return jsonify({"devices": list_video_devices(), "active": camera.index})
+    return jsonify({"devices": list_video_devices(), "active": camera.source_id})
 
 
-@app.route("/select_camera", methods=["POST"])
-def select_camera() -> Response:
+@app.route("/sources")
+def sources() -> Response:
+    return jsonify({"sources": build_sources(), "active": camera.source_id})
+
+
+@app.route("/sources", methods=["POST"])
+def add_source() -> Response:
     if not request.is_json:
         return jsonify({"ok": False, "error": "expected json"}), 400
     payload = request.get_json() or {}
-    index = payload.get("index")
-    try:
-        index = int(index)
-    except (TypeError, ValueError):
-        return jsonify({"ok": False, "error": "invalid index"}), 400
-    camera.set_index(index)
-    return jsonify({"ok": True, "index": camera.index})
+    name = str(payload.get("name", "")).strip() or "Camara HTTP"
+    url = str(payload.get("url", "")).strip()
+    if not url.startswith("http://") and not url.startswith("https://"):
+        return jsonify({"ok": False, "error": "invalid url"}), 400
+    source_id = f"net:{uuid.uuid4().hex[:8]}"
+    with SOURCES_LOCK:
+        sources = load_saved_sources()
+        sources.append({"id": source_id, "name": name, "url": url, "type": "http"})
+        save_sources(sources)
+    return jsonify({"ok": True, "id": source_id})
+
+
+@app.route("/sources/remove", methods=["POST"])
+def remove_source() -> Response:
+    if not request.is_json:
+        return jsonify({"ok": False, "error": "expected json"}), 400
+    payload = request.get_json() or {}
+    source_id = str(payload.get("id", "")).strip()
+    if not source_id.startswith("net:"):
+        return jsonify({"ok": False, "error": "invalid id"}), 400
+    with SOURCES_LOCK:
+        sources = load_saved_sources()
+        sources = [item for item in sources if item.get("id") != source_id]
+        save_sources(sources)
+    return jsonify({"ok": True})
+
+
+@app.route("/select_source", methods=["POST"])
+def select_source() -> Response:
+    if not request.is_json:
+        return jsonify({"ok": False, "error": "expected json"}), 400
+    payload = request.get_json() or {}
+    source_id = str(payload.get("id", "")).strip()
+    if not source_id:
+        return jsonify({"ok": False, "error": "invalid id"}), 400
+    if source_id.startswith("local:"):
+        try:
+            index = int(source_id.split(":", 1)[1])
+        except (IndexError, ValueError):
+            return jsonify({"ok": False, "error": "invalid local id"}), 400
+        camera.set_source("local", index, source_id)
+        return jsonify({"ok": True, "id": source_id})
+
+    if source_id.startswith("net:"):
+        sources = load_saved_sources()
+        match = next((item for item in sources if item.get("id") == source_id), None)
+        if not match:
+            return jsonify({"ok": False, "error": "not found"}), 404
+        camera.set_source("http", match["url"], source_id)
+        return jsonify({"ok": True, "id": source_id})
+
+    return jsonify({"ok": False, "error": "invalid id"}), 400
 
 
 if __name__ == "__main__":

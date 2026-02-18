@@ -37,10 +37,10 @@
 
     <section class="panel">
       <div class="panel-section">
-        <h2>Camara</h2>
+        <h2>Fuente</h2>
         <div class="control">
-          <label for="camera_index">Dispositivo</label>
-          <select id="camera_index"></select>
+          <label for="source_id">Dispositivo o red</label>
+          <select id="source_id"></select>
         </div>
         <div class="control">
           <label for="resolution">Resolucion</label>
@@ -52,6 +52,22 @@
             <input type="range" id="fps" data-key="fps" min="5" max="60" step="1">
             <span class="value" data-for="fps"></span>
           </div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <h2>Camara HTTP</h2>
+        <div class="control">
+          <label for="source_name">Nombre</label>
+          <input type="text" id="source_name" placeholder="Entrada patio">
+        </div>
+        <div class="control">
+          <label for="source_url">URL HTTP</label>
+          <input type="text" id="source_url" placeholder="http://usuario:clave@ip:puerto/stream">
+        </div>
+        <div class="control actions">
+          <button class="primary" id="addSourceBtn" type="button">Agregar</button>
+          <button class="ghost" id="removeSourceBtn" type="button">Eliminar</button>
         </div>
       </div>
 
