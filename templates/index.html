@@ -17,8 +17,14 @@
       <h1>Camara exterior</h1>
       <p>Controla exposicion, balance de blancos y ajustes de calidad para mejorar la imagen con mucha luz.</p>
     </div>
-    <div class="status" id="status">Conectando a la camara...</div>
+    <div class="top-actions">
+      <div class="status" id="status">Conectando a la camara...</div>
+      <a class="ghost" href="{{ url_for('mosaic') }}">Volver al mosaico</a>
+    </div>
   </header>
+
+  <a class="nav-arrow left" id="navPrev" href="#" aria-label="Camara anterior">&#8592;</a>
+  <a class="nav-arrow right" id="navNext" href="#" aria-label="Camara siguiente">&#8594;</a>
 
   <main class="layout">
     <section class="video-card">

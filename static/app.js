@@ -9,9 +9,13 @@ const sourceNameInput = document.getElementById("source_name");
 const sourceUrlInput = document.getElementById("source_url");
 const addSourceBtn = document.getElementById("addSourceBtn");
 const removeSourceBtn = document.getElementById("removeSourceBtn");
+const navPrev = document.getElementById("navPrev");
+const navNext = document.getElementById("navNext");
 
 const pending = {};
 let pendingTimer = null;
+let cachedSources = [];
+let requestedSourceId = null;
 
 function formatValue(key, value) {
   if (typeof value === "number") {
@@ -170,6 +174,7 @@ async function loadSources() {
     const response = await fetch("/sources");
     const data = await response.json();
     const sources = data.sources || [];
+    cachedSources = sources;
     sourceSelect.innerHTML = "";
     if (sources.length === 0) {
       const option = document.createElement("option");
@@ -177,6 +182,7 @@ async function loadSources() {
       option.textContent = "Sin fuentes";
       sourceSelect.appendChild(option);
       sourceSelect.disabled = true;
+      updateNavigation(null);
       return;
     }
     const localGroup = document.createElement("optgroup");
@@ -204,6 +210,7 @@ async function loadSources() {
     if (data.active !== undefined && data.active !== null) {
       sourceSelect.value = String(data.active);
     }
+    updateNavigation(sourceSelect.value);
     updateRemoveState();
   } catch (err) {
     statusEl.textContent = "No se pudo listar fuentes";
@@ -225,6 +232,7 @@ async function refreshStatus() {
     if (sourceSelect && data.source_id) {
       sourceSelect.value = String(data.source_id);
       updateRemoveState();
+      updateNavigation(String(data.source_id));
     }
     setLocalOnlyControls(data.source_type === "local");
   } catch (err) {
@@ -240,6 +248,32 @@ async function loadConfig() {
   } catch (err) {
     applyConfig(defaults);
   }
+}
+
+function updateNavigation(activeId) {
+  if (!navPrev || !navNext) return;
+  if (!cachedSources.length || !activeId) {
+    navPrev.classList.add("disabled");
+    navNext.classList.add("disabled");
+    navPrev.href = "#";
+    navNext.href = "#";
+    return;
+  }
+  const ids = cachedSources.map((item) => item.id);
+  const currentIndex = ids.indexOf(activeId);
+  if (currentIndex === -1 || ids.length === 1) {
+    navPrev.classList.add("disabled");
+    navNext.classList.add("disabled");
+    navPrev.href = "#";
+    navNext.href = "#";
+    return;
+  }
+  const prevIndex = (currentIndex - 1 + ids.length) % ids.length;
+  const nextIndex = (currentIndex + 1) % ids.length;
+  navPrev.href = `/viewer?source_id=${encodeURIComponent(ids[prevIndex])}`;
+  navNext.href = `/viewer?source_id=${encodeURIComponent(ids[nextIndex])}`;
+  navPrev.classList.remove("disabled");
+  navNext.classList.remove("disabled");
 }
 
 resetBtn.addEventListener("click", async () => {
@@ -273,6 +307,7 @@ if (sourceSelect) {
       setTimeout(() => {
         refreshStatus();
       }, 500);
+      updateNavigation(sourceId);
     } catch (err) {
       statusEl.textContent = "No se pudo cambiar de fuente";
     }
@@ -340,7 +375,21 @@ if (removeSourceBtn) {
 
 populateResolutions();
 attachInputHandlers();
-loadSources();
+requestedSourceId = new URLSearchParams(window.location.search).get("source_id");
+loadSources().then(async () => {
+  if (requestedSourceId) {
+    try {
+      await fetch("/select_source", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: requestedSourceId }),
+      });
+      await loadSources();
+    } catch (err) {
+      statusEl.textContent = "No se pudo seleccionar la fuente";
+    }
+  }
+  refreshStatus();
+});
 loadConfig();
-refreshStatus();
 setInterval(refreshStatus, 2500);

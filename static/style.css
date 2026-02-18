@@ -72,6 +72,13 @@ body {
   padding: 40px 10vw 20px;
 }
 
+.top-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-end;
+}
+
 .eyebrow {
   text-transform: uppercase;
   letter-spacing: 0.18em;
@@ -109,6 +116,70 @@ h1 {
   grid-template-columns: minmax(320px, 1.1fr) minmax(320px, 0.9fr);
   gap: 28px;
   padding: 20px 10vw 60px;
+}
+
+.mosaic {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+  padding: 20px 10vw 60px;
+}
+
+.tile {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  text-decoration: none;
+  color: inherit;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 12px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.tile:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 20px 40px rgba(27, 28, 30, 0.16);
+}
+
+.tile-media {
+  background: #0f0f0f;
+  border-bottom: 1px solid var(--border);
+}
+
+.tile-media img {
+  width: 100%;
+  display: block;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.tile-meta {
+  padding: 0 16px;
+}
+
+.tile-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.tile-detail {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.empty {
+  background: rgba(255, 255, 255, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 24px;
+  font-size: 16px;
+  color: var(--ink-soft);
 }
 
 .video-card,
@@ -198,6 +269,39 @@ h1 {
   display: flex;
   flex-direction: column;
   gap: 22px;
+}
+
+.nav-arrow {
+  position: fixed;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid var(--border);
+  color: var(--accent-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-size: 20px;
+  font-weight: 600;
+  z-index: 2;
+  box-shadow: var(--shadow);
+}
+
+.nav-arrow.left {
+  left: 18px;
+}
+
+.nav-arrow.right {
+  right: 18px;
+}
+
+.nav-arrow.disabled {
+  opacity: 0.4;
+  pointer-events: none;
 }
 
 .panel-section h2 {
@@ -302,6 +406,10 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 
+  .top-actions {
+    align-items: flex-start;
+  }
+
   .range {
     min-width: unset;
   }
@@ -313,7 +421,8 @@ button:disabled {
 
 @media (max-width: 640px) {
   .topbar,
-  .layout {
+  .layout,
+  .mosaic {
     padding-left: 6vw;
     padding-right: 6vw;
   }

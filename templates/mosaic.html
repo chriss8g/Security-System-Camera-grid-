@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mosaico de Camaras</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+  <div class="bg-grid"></div>
+
+  <header class="topbar">
+    <div>
+      <div class="eyebrow">Vision computacional en tiempo real</div>
+      <h1>Mosaico de camaras</h1>
+      <p>Selecciona cualquier fuente para ajustar calidad y parametros de imagen.</p>
+    </div>
+    <div class="status">{{ sources | length }} fuentes detectadas</div>
+  </header>
+
+  <main class="mosaic">
+    {% if sources %}
+      {% for source in sources %}
+        <a class="tile" href="{{ url_for('viewer') }}?source_id={{ source.id | urlencode }}">
+          <div class="tile-media">
+            <img data-source-id="{{ source.id }}" alt="{{ source.name }}">
+          </div>
+          <div class="tile-meta">
+            <div class="tile-title">{{ source.name }}</div>
+            <div class="tile-detail">{{ source.detail }}</div>
+          </div>
+        </a>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No hay camaras detectadas.</div>
+    {% endif %}
+  </main>
+
+  <script src="{{ url_for('static', filename='mosaic.js') }}"></script>
+</body>
+</html>

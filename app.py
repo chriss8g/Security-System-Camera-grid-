@@ -214,6 +214,22 @@ def get_source_label(source_id: str) -> str:
     return source_id
 
 
+def resolve_source(source_id: str) -> Tuple[str, Any] | None:
+    if source_id.startswith("local:"):
+        try:
+            index = int(source_id.split(":", 1)[1])
+        except (IndexError, ValueError):
+            return None
+        return ("local", index)
+    if source_id.startswith("net:"):
+        sources = load_saved_sources()
+        match = next((item for item in sources if item.get("id") == source_id), None)
+        if not match:
+            return None
+        return ("http", match["url"])
+    return None
+
+
 class CameraManager:
     def __init__(self, index: int = 0) -> None:
         self.source_type = "local"
@@ -416,7 +432,15 @@ def update_config(updates: Dict[str, Any]) -> Dict[str, Any]:
 
 
 @app.route("/")
-def index() -> str:
+def mosaic() -> str:
+    return render_template(
+        "mosaic.html",
+        sources=build_sources(),
+    )
+
+
+@app.route("/viewer")
+def viewer() -> str:
     return render_template(
         "index.html",
         defaults=DEFAULTS,
@@ -472,6 +496,53 @@ def video_feed() -> Response:
             )
 
     return Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
+
+
+@app.route("/snapshot")
+def snapshot() -> Response:
+    source_id = request.args.get("source_id", "").strip()
+    resolved = resolve_source(source_id)
+    if not resolved:
+        return Response(status=404)
+    source_type, source_value = resolved
+    if source_type == "local":
+        cap = cv2.VideoCapture(int(source_value), cv2.CAP_V4L2)
+        if not cap.isOpened():
+            cap = cv2.VideoCapture(int(source_value))
+    else:
+        cap = cv2.VideoCapture(str(source_value), cv2.CAP_FFMPEG)
+        if not cap.isOpened():
+            cap = cv2.VideoCapture(str(source_value))
+
+    frame = None
+    try:
+        for _ in range(3):
+            ok, grabbed = cap.read()
+            if ok and grabbed is not None:
+                frame = grabbed
+                break
+            time.sleep(0.02)
+    finally:
+        cap.release()
+
+    if frame is None:
+        placeholder = np.zeros((360, 640, 3), dtype=np.uint8)
+        cv2.putText(
+            placeholder,
+            "Sin senal",
+            (20, 60),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            1.2,
+            (180, 180, 180),
+            2,
+            cv2.LINE_AA,
+        )
+        frame = placeholder
+
+    ok, buffer = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+    if not ok:
+        return Response(status=500)
+    return Response(buffer.tobytes(), mimetype="image/jpeg")
 
 
 @app.route("/status")
