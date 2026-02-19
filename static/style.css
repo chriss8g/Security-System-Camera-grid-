@@ -66,10 +66,10 @@ body {
   position: relative;
   z-index: 1;
   display: flex;
-  gap: 32px;
+  gap: 16px;
   justify-content: space-between;
   align-items: flex-end;
-  padding: 40px 10vw 20px;
+  padding: 20px 10vw 20px;
 }
 
 .top-actions {
@@ -124,7 +124,7 @@ h1 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 20px;
-  padding: 20px 10vw 60px;
+  padding: 15px 10vw 60px;
 }
 
 .tile {

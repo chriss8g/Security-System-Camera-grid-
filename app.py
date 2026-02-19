@@ -53,6 +53,7 @@ ALLOWED_RESOLUTIONS = [
     "1920x1080",
     "2560x1440",
 ]
+HIDDEN_DEVICE_INDICES = {1, 3}
 
 CONFIG_LOCK = threading.Lock()
 CONFIG: Dict[str, Any] = DEFAULTS.copy()
@@ -62,6 +63,7 @@ DERIVED: Dict[str, Any] = {
 }
 SOURCES_LOCK = threading.Lock()
 SOURCES_FILE = "sources.json"
+SNAPSHOT_LOCK = threading.Lock()
 
 
 def clamp(value: float, min_val: float, max_val: float) -> float:
@@ -127,6 +129,8 @@ def list_video_devices() -> List[Dict[str, Any]]:
         try:
             index = int(base.replace("video", ""))
         except ValueError:
+            continue
+        if index in HIDDEN_DEVICE_INDICES:
             continue
         name_path = f"/sys/class/video4linux/{base}/name"
         name = ""
@@ -245,8 +249,11 @@ class CameraManager:
         self.open()
 
     def open(self) -> None:
-        if self.cap is not None:
-            self.cap.release()
+        with self.cap_lock:
+            if self.cap is not None:
+                self.cap.release()
+            self.cap = None
+            self.frame = None
         if self.source_type == "local":
             cap = cv2.VideoCapture(int(self.source_value), cv2.CAP_V4L2)
             if not cap.isOpened():
@@ -313,15 +320,22 @@ class CameraManager:
 
     def stop(self) -> None:
         self.running = False
-        if self.cap is not None:
-            self.cap.release()
+        with self.cap_lock:
+            if self.cap is not None:
+                self.cap.release()
+            self.cap = None
 
     def _capture_loop(self) -> None:
         while self.running:
-            if self.cap is None:
+            with self.cap_lock:
+                cap = self.cap
+            if cap is None:
                 time.sleep(0.05)
                 continue
             with self.cap_lock:
+                if self.cap is None:
+                    time.sleep(0.02)
+                    continue
                 ok, frame = self.cap.read()
             if not ok:
                 self.fail_count += 1
@@ -396,6 +410,21 @@ def apply_processing(frame: np.ndarray, config: Dict[str, Any]) -> np.ndarray:
         img = cv2.GaussianBlur(img, (ksize, ksize), 0)
 
     return img
+
+
+def build_placeholder(text: str) -> np.ndarray:
+    placeholder = np.zeros((360, 640, 3), dtype=np.uint8)
+    cv2.putText(
+        placeholder,
+        text,
+        (20, 60),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        1.1,
+        (180, 180, 180),
+        2,
+        cv2.LINE_AA,
+    )
+    return placeholder
 
 
 def update_config(updates: Dict[str, Any]) -> Dict[str, Any]:
@@ -505,39 +534,38 @@ def snapshot() -> Response:
     if not resolved:
         return Response(status=404)
     source_type, source_value = resolved
-    if source_type == "local":
-        cap = cv2.VideoCapture(int(source_value), cv2.CAP_V4L2)
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(int(source_value))
-    else:
-        cap = cv2.VideoCapture(str(source_value), cv2.CAP_FFMPEG)
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(str(source_value))
+    if source_id == camera.source_id:
+        frame = camera.get_frame()
+        if frame is None:
+            frame = build_placeholder("Sin senal")
+        ok, buffer = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+        if not ok:
+            return Response(status=500)
+        return Response(buffer.tobytes(), mimetype="image/jpeg")
 
-    frame = None
-    try:
-        for _ in range(3):
-            ok, grabbed = cap.read()
-            if ok and grabbed is not None:
-                frame = grabbed
-                break
-            time.sleep(0.02)
-    finally:
-        cap.release()
+    with SNAPSHOT_LOCK:
+        if source_type == "local":
+            cap = cv2.VideoCapture(int(source_value), cv2.CAP_V4L2)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(int(source_value))
+        else:
+            cap = cv2.VideoCapture(str(source_value), cv2.CAP_FFMPEG)
+            if not cap.isOpened():
+                cap = cv2.VideoCapture(str(source_value))
+
+        frame = None
+        try:
+            for _ in range(3):
+                ok, grabbed = cap.read()
+                if ok and grabbed is not None:
+                    frame = grabbed
+                    break
+                time.sleep(0.02)
+        finally:
+            cap.release()
 
     if frame is None:
-        placeholder = np.zeros((360, 640, 3), dtype=np.uint8)
-        cv2.putText(
-            placeholder,
-            "Sin senal",
-            (20, 60),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            1.2,
-            (180, 180, 180),
-            2,
-            cv2.LINE_AA,
-        )
-        frame = placeholder
+        frame = build_placeholder("Sin senal")
 
     ok, buffer = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
     if not ok:
